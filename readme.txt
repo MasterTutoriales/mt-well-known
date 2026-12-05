@@ -3,7 +3,7 @@ Tags: security.txt, well-known, humans.txt, robots.txt, ads.txt
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.1.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -49,6 +49,12 @@ This plugin does not connect to any external service. The "Importar el archivo p
 By default, deleting the plugin keeps its settings. To delete every trace, tick "Al eliminar el plugin, borrar todos sus datos" at the end of the settings page and save before deleting the plugin. Deactivating or updating the plugin never deletes data.
 
 == Changelog ==
+
+= 1.1.1 =
+* LICENSE file (GPL-3.0 text) included in the zip again, as in 1.0.2. No code changes.
+
+= 1.1.0 =
+* Export and import settings as a JSON file (Ajustes › MT Well-Known › Exportar e importar ajustes). Imported values go through the same validation as the settings form. Every file is validated again on import and anything that looks like a private key is discarded.
 
 = 1.0.2 =
 * GitHub links (Plugin URI, settings header and plugin list) now point to the shared repository: https://github.com/MasterTutoriales/mt-plugins

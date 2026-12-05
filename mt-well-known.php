@@ -3,7 +3,7 @@
  * Plugin Name:       MT Well-Known
  * Plugin URI:        https://github.com/MasterTutoriales/mt-plugins
  * Description:       Sirve los archivos «well-known» y .txt del sitio desde WordPress: security.txt, humans.txt, carbon.txt, robots.txt, llms.txt, ads.txt, gpc.json, tdmrep.json, traffic-advice, verificaciones de Bluesky, Nostr y Discord, archivos de apps y archivos propios. Todo desactivado de serie: activa solo lo que necesites.
- * Version:           1.0.2
+ * Version:           1.1.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Angel I. Matos Rivas
@@ -39,7 +39,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const MT_WK_VERSION  = '1.0.2';
+const MT_WK_VERSION  = '1.1.1';
 const MT_WK_OPCION   = 'mt_well_known';            // Ajustes y contenidos (no se carga en cada página).
 const MT_WK_CAB      = 'mt_well_known_cabeceras';  // Datos mínimos para las cabeceras de todas las páginas.
 const MT_WK_MAX      = 102400;                     // Tamaño máximo de cada archivo: 100 KB.
@@ -833,11 +833,26 @@ function mt_wk_guardar() {
 		wp_die( 'No autorizado' );
 	}
 	check_admin_referer( 'mt_wk_guardar' );
-	$cat      = mt_wk_catalogo();
-	$o        = mt_wk_opciones();
-	$entrada  = isset( $_POST['mt_wk'] ) && is_array( $_POST['mt_wk'] ) ? wp_unslash( $_POST['mt_wk'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Cada campo se limpia y valida abajo.
-	$avisos   = array();
+	$entrada  = isset( $_POST['mt_wk'] ) && is_array( $_POST['mt_wk'] ) ? wp_unslash( $_POST['mt_wk'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Cada campo se limpia y valida en mt_wk_procesar().
 	$importar = isset( $_POST['mt_wk_importar'] ) ? sanitize_key( wp_unslash( $_POST['mt_wk_importar'] ) ) : '';
+	$avisos   = mt_wk_procesar( $entrada, $importar );
+	set_transient( 'mt_wk_avisos_' . get_current_user_id(), $avisos, 120 );
+	wp_safe_redirect( admin_url( 'options-general.php?page=mt-well-known&mt-wk-guardado=1' ) );
+	exit;
+}
+
+/**
+ * Limpia, valida y guarda los ajustes (del formulario o de un archivo importado).
+ *
+ * @param array  $entrada  Datos con la forma del formulario: archivos, propios, cabecera_tdm, borrar_datos.
+ * @param string $importar Clave de un archivo cuyo contenido publicado hay que copiar, o ''.
+ * @return array Avisos para mostrar.
+ */
+function mt_wk_procesar( $entrada, $importar = '' ) {
+	$cat     = mt_wk_catalogo();
+	$o       = mt_wk_opciones();
+	$entrada = is_array( $entrada ) ? $entrada : array();
+	$avisos  = array();
 
 	foreach ( $cat as $clave => $a ) {
 		$e         = isset( $entrada['archivos'][ $clave ] ) && is_array( $entrada['archivos'][ $clave ] ) ? $entrada['archivos'][ $clave ] : array();
@@ -930,9 +945,7 @@ function mt_wk_guardar() {
 
 	update_option( MT_WK_OPCION, $o, false );
 	mt_wk_actualizar_cabeceras( $o );
-	set_transient( 'mt_wk_avisos_' . get_current_user_id(), $avisos, 120 );
-	wp_safe_redirect( admin_url( 'options-general.php?page=mt-well-known&mt-wk-guardado=1' ) );
-	exit;
+	return $avisos;
 }
 
 /** Aviso en el escritorio cuando security.txt está a punto de caducar. */
@@ -1085,6 +1098,8 @@ function mt_wk_pagina() {
 
 			<?php submit_button( 'Guardar cambios' ); ?>
 		</form>
+
+		<?php mt_wk_seccion_json(); ?>
 	</div>
 	<style>
 		.mt-wk-archivo{background:#fff;border:1px solid #dcdcde;border-radius:4px;margin:0 0 8px;max-width:1100px}
@@ -1160,3 +1175,140 @@ add_filter(
 		return $enlaces;
 	}
 );
+
+/* -------------------------------------------------------------------------
+ * Exportar e importar los ajustes en un archivo JSON.
+ * ---------------------------------------------------------------------- */
+
+add_action( 'admin_post_mt_wk_exportar', 'mt_wk_exportar' );
+add_action( 'admin_post_mt_wk_importar', 'mt_wk_importar' );
+
+/** Descarga los ajustes del plugin como archivo JSON. */
+function mt_wk_exportar() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'No autorizado', 403 );
+	}
+	check_admin_referer( 'mt_wk_exportar' );
+	$datos = array(
+		'plugin'    => 'mt-well-known',
+		'version'   => MT_WK_VERSION,
+		'exportado' => gmdate( 'c' ),
+		'sitio'     => (string) wp_parse_url( home_url(), PHP_URL_HOST ),
+		'ajustes'   => mt_wk_ajustes_exportables(),
+	);
+	nocache_headers();
+	header( 'Content-Type: application/json; charset=utf-8' );
+	header( 'Content-Disposition: attachment; filename="mt-well-known-ajustes-' . gmdate( 'Y-m-d' ) . '.json"' );
+	header( 'X-Content-Type-Options: nosniff' );
+	echo wp_json_encode( $datos, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON descargado como archivo adjunto.
+	exit;
+}
+
+/** Lee un archivo JSON exportado por este plugin y aplica sus ajustes (siempre saneados). */
+function mt_wk_importar() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'No autorizado', 403 );
+	}
+	check_admin_referer( 'mt_wk_importar' );
+	$error   = '';
+	$archivo = isset( $_FILES['mt_wk_archivo'] ) && is_array( $_FILES['mt_wk_archivo'] ) ? $_FILES['mt_wk_archivo'] : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Solo se lee el archivo temporal; su contenido se valida abajo.
+	$tmp     = isset( $archivo['tmp_name'] ) ? (string) $archivo['tmp_name'] : '';
+
+	if ( '' === $tmp || ! isset( $archivo['error'] ) || UPLOAD_ERR_OK !== (int) $archivo['error'] || ! is_uploaded_file( $tmp ) ) {
+		$error = 'No se ha recibido ningún archivo.';
+	} elseif ( (int) $archivo['size'] > 1048576 ) {
+		$error = 'El archivo es demasiado grande (máximo 1 MB).';
+	} else {
+		$json = json_decode( (string) file_get_contents( $tmp ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Archivo temporal de la subida.
+		if ( ! is_array( $json ) || ! isset( $json['plugin'], $json['ajustes'] ) || ! is_array( $json['ajustes'] ) ) {
+			$error = 'El archivo no es una exportación válida de MT Well-Known.';
+		} elseif ( 'mt-well-known' !== $json['plugin'] ) {
+			$error = 'Este archivo es de otro plugin (' . sanitize_key( (string) $json['plugin'] ) . '), no de MT Well-Known.';
+		} else {
+			$error = (string) mt_wk_ajustes_importar( $json['ajustes'] );
+		}
+	}
+
+	set_transient(
+		'mt_wk_json_aviso_' . get_current_user_id(),
+		'' === $error ? array( 'success', 'Ajustes importados. Revísalos antes de seguir.' ) : array( 'error', $error ),
+		120
+	);
+	wp_safe_redirect( admin_url( 'options-general.php?page=mt-well-known' ) . '#mt_wk-json' );
+	exit;
+}
+
+/** Sección «Exportar e importar ajustes» de la pantalla de ajustes (fuera de otros formularios). */
+function mt_wk_seccion_json() {
+	$aviso = get_transient( 'mt_wk_json_aviso_' . get_current_user_id() );
+	delete_transient( 'mt_wk_json_aviso_' . get_current_user_id() );
+	?>
+	<h2 class="title" id="mt_wk-json">Exportar e importar ajustes</h2>
+	<?php if ( is_array( $aviso ) && 2 === count( $aviso ) ) : ?>
+		<div class="notice notice-<?php echo 'success' === $aviso[0] ? 'success' : 'error'; ?> inline"><p><?php echo esc_html( $aviso[1] ); ?></p></div>
+	<?php endif; ?>
+	<p>Guarda una copia de los ajustes en un archivo <code>.json</code> o cárgala en otro sitio. Incluye todos los archivos (activos o no) y los archivos propios. Al importar, cada archivo se vuelve a validar y lo que parezca una clave privada se descarta.</p>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;margin-right:16px">
+		<?php wp_nonce_field( 'mt_wk_exportar' ); ?>
+		<input type="hidden" name="action" value="mt_wk_exportar">
+		<button type="submit" class="button">Descargar ajustes (.json)</button>
+	</form>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data" style="display:inline-block" onsubmit="return confirm('Los ajustes actuales se sustituirán por los del archivo. ¿Seguir?');">
+		<?php wp_nonce_field( 'mt_wk_importar' ); ?>
+		<input type="hidden" name="action" value="mt_wk_importar">
+		<label for="mt_wk-archivo" class="screen-reader-text">Archivo de ajustes</label>
+		<input id="mt_wk-archivo" type="file" name="mt_wk_archivo" accept=".json,application/json" required>
+		<button type="submit" class="button">Importar</button>
+	</form>
+	<p class="description">Solo se aceptan archivos exportados por MT Well-Known (máximo 1 MB). Todo se vuelve a validar al importar, como si lo guardaras a mano.</p>
+	<?php
+}
+
+/** Ajustes que se exportan: los archivos, los archivos propios y las casillas. */
+function mt_wk_ajustes_exportables() {
+	$o = mt_wk_opciones();
+	return array(
+		'archivos'     => $o['archivos'],
+		'propios'      => $o['propios'],
+		'cabecera_tdm' => (int) $o['cabecera_tdm'],
+		'borrar_datos' => (int) $o['borrar_datos'],
+	);
+}
+
+/**
+ * Aplica los ajustes importados con mt_wk_procesar(), igual que al guardar el formulario.
+ *
+ * @param array $datos Ajustes del archivo.
+ * @return string Error o ''.
+ */
+function mt_wk_ajustes_importar( $datos ) {
+	$texto   = function ( $v ) {
+		return is_scalar( $v ) ? (string) $v : '';
+	};
+	$entrada = array(
+		'archivos'     => array(),
+		'propios'      => array(),
+		'cabecera_tdm' => empty( $datos['cabecera_tdm'] ) ? 0 : 1,
+		'borrar_datos' => empty( $datos['borrar_datos'] ) ? 0 : 1,
+	);
+	foreach ( isset( $datos['archivos'] ) && is_array( $datos['archivos'] ) ? $datos['archivos'] : array() as $clave => $f ) {
+		if ( is_array( $f ) ) {
+			$entrada['archivos'][ sanitize_key( (string) $clave ) ] = array(
+				'activo'    => empty( $f['activo'] ) ? 0 : 1,
+				'contenido' => $texto( isset( $f['contenido'] ) ? $f['contenido'] : '' ),
+			);
+		}
+	}
+	foreach ( isset( $datos['propios'] ) && is_array( $datos['propios'] ) ? array_values( $datos['propios'] ) : array() as $f ) {
+		if ( is_array( $f ) ) {
+			$entrada['propios'][] = array(
+				'ruta'      => $texto( isset( $f['ruta'] ) ? $f['ruta'] : '' ),
+				'tipo'      => $texto( isset( $f['tipo'] ) ? $f['tipo'] : '' ),
+				'activo'    => empty( $f['activo'] ) ? 0 : 1,
+				'contenido' => $texto( isset( $f['contenido'] ) ? $f['contenido'] : '' ),
+			);
+		}
+	}
+	set_transient( 'mt_wk_avisos_' . get_current_user_id(), mt_wk_procesar( $entrada ), 120 );
+	return '';
+}

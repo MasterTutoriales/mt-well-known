@@ -5,7 +5,7 @@
 [![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777BB4?logo=php&logoColor=white)](https://www.php.net/supported-versions.php)
 [![Último cambio](https://img.shields.io/github/last-commit/MasterTutoriales/mt-well-known)](https://github.com/MasterTutoriales/mt-well-known/commits/main)
 
-Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **1.0.2**.
+Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **1.1.1**.
 
 Sirve desde WordPress los archivos «well-known» y `.txt` que buscan navegadores, buscadores, gestores de contraseñas y otros servicios. Cada archivo tiene su propio interruptor y su propio contenido, y **todo está desactivado de serie**.
 
@@ -60,7 +60,7 @@ gpg --import KEYS.asc
 gpg --fingerprint 1CDD55123BB2AF6FDF5DEF40984AFB5D59158993
 
 # 2. Comprueba la firma del .zip
-gpg --verify mt-well-known-1.0.2.zip.asc mt-well-known-1.0.2.zip
+gpg --verify mt-well-known-1.1.1.zip.asc mt-well-known-1.1.1.zip
 
 # 3. Comprueba las sumas de control (gpg verifica la firma y extrae la lista)
 gpg --output SHA256SUMS --decrypt SHA256SUMS.asc
